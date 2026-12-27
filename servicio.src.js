@@ -130,7 +130,7 @@ function vista() {
 }
 var api = {
   state: function () { return vista(); },
-  open: function (d) { var t = nueva(d.url, '', true); return { go: t && t.url }; },
+  open: function (d) { var t = d.same && activa(); if (t && web(d.url)) { t.url = d.url; t.title = d.url; t.y = t.t = 0; guardar(); } else t = nueva(d.url, '', true); return { go: t && t.url }; },
   tab: function (d) { var s = S(), t = s.tabs.filter(function (x) { return x.id === d.id; })[0]; if (t) { s.active = t.id; guardar(); } return { go: t && t.url }; },
   close: function (d) { var s = S(); s.tabs = s.tabs.filter(function (t) { return d.all ? false : t.id !== d.id; }); if (!activa()) s.active = null; guardar(); return vista(); },
   unfav: function (d) { var s = S(); s.favs = s.favs.filter(function (f) { return f.url !== d.url; }); guardar(); return vista(); },
@@ -171,12 +171,19 @@ var server = http.createServer(function (req, res) {
       if (q.u) estado(q);
       if (q.c === 'panic') salir();
       if (q.c === 'fav') fav(q.u, q.ti);
+      if (q.c === 'next' || q.c === 'prev' || q.c === 'close') { // cambia o cierra sin enseñar la lista a la web
+        var z = S(), i = z.tabs.map(function (x) { return x.id; }).indexOf(z.active), l = z.tabs.length;
+        if (q.c !== 'close' && l < 2) { res.writeHead(204); return res.end(); } // solo hay una: se queda donde está
+        if (q.c === 'close' && i >= 0) { z.tabs.splice(i, 1); l--; i = Math.min(i, l - 1); } else i = l ? (i + (q.c === 'next' ? 1 : l - 1)) % l : -1;
+        z.active = i >= 0 ? z.tabs[i].id : null; guardar();
+        if (i >= 0) { res.writeHead(302, { Location: z.tabs[i].url, 'Cache-Control': 'no-store' }); return res.end(); }
+      }
       if (q.c === 'new' && web(q.n)) { // abre en pestaña nueva; bg=1 deja la actual delante
         var t = nueva(q.n, q.nt, q.bg !== '1'), v = q.bg === '1' ? activa() : t;
         if (v) { res.writeHead(302, { Location: v.url, 'Cache-Control': 'no-store' }); return res.end(); }
       }
     }
-    res.writeHead(302, { Location: '/' + (q.c === 'save' && web(q.n) ? '#usb=' + encodeURIComponent(q.n) : ''), 'Cache-Control': 'no-store' }); return res.end();
+    res.writeHead(302, { Location: '/' + (q.c === 'save' && web(q.n) ? '#usb=' + encodeURIComponent(q.n) : q.c === 'dir' ? '#dir' : q.c === 'nueva' ? '#nueva' : ''), 'Cache-Control': 'no-store' }); return res.end();
   }
   if (p.pathname === '/ev' || p.pathname.indexOf('/api/') === 0) {
     var propia = o === HOME, ev = p.pathname === '/ev';

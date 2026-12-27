@@ -3,6 +3,6 @@
 const fs = require('fs');
 const txt = f => JSON.stringify(fs.readFileSync(f, 'utf8')).replace(/[\u2028\u2029]/g, '');
 const v = JSON.stringify(require('./package.json').version);
-const nucleo = fs.readFileSync('servicio.src.js', 'utf8').replace('__INICIO__', () => txt('inicio.html')).replace('__VERSION__', () => v).replace('__PAGINA__', () => txt('dist/pagina.js'));
+const nucleo = fs.readFileSync('servicio.src.js', 'utf8').replace('__INICIO__', () => txt('inicio.html')).replace('__VERSION__', () => v).replace('__PAGINA__', () => txt('capa.src.js'));
 fs.writeFileSync('dist/nucleo.js', nucleo);
 fs.writeFileSync('dist/servicio.js', fs.readFileSync('cargador.src.js', 'utf8').replace('__NUCLEO__', () => JSON.stringify(nucleo).replace(/[\u2028\u2029]/g, '')));
