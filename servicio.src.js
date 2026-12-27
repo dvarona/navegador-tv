@@ -6,7 +6,7 @@ var ENV = (typeof process !== 'undefined' && process.env) || {};
 var PORT = 8099, HOST = '127.0.0.1:' + PORT, HOME = 'http://' + HOST;
 var FILE = ENV.NAV_FILE || '/home/owner/share/navegador-tv.json';
 var USB_ROOTS = ENV.NAV_USB ? [ENV.NAV_USB] : ['/opt/media', '/opt/storage', '/media', '/run/media'];
-var INICIO = __INICIO__;
+var INICIO = __INICIO__, VERSION = __VERSION__;
 
 function vacio() { return { tabs: [], active: null, history: [], favs: [] }; }
 var disk = { normal: vacio(), vault: null };
@@ -125,7 +125,7 @@ function descargar(u, dir) {
 // ---- API de la pantalla de inicio ----
 function vista() {
   var s = S();
-  return { mode: mode, tabs: s.tabs.slice(), active: s.active, favs: s.favs, history: s.history.slice(0, 300), vault: mode === 'incognito' ? !!disk.vault : undefined,
+  return { mode: mode, tabs: s.tabs.slice(), active: s.active, favs: s.favs, history: s.history.slice(0, 300), iny: { estado: iny.estado, avisos: iny.avisos, puertos: iny.puertos, error: iny.error, node: process.version, v: VERSION }, vault: mode === 'incognito' ? !!disk.vault : undefined,
     downloads: downloads.filter(function (d) { return d.mode === mode; }).slice(0, 30) };
 }
 var api = {
@@ -187,6 +187,7 @@ var server = http.createServer(function (req, res) {
     return req.on('end', function () {
       var d, r = {}; try { d = JSON.parse(b || '{}') || {}; } catch (e) { d = {}; }
       if (ev) {
+        iny.avisos++;
         if (d.c === 'resume') { var a = activa(); if (a && web(d.u) && a.url === d.u && origen(a.url) === o) r = { y: a.y, t: a.t }; }
         else if (web(d.u) && origen(d.u) === o) {
           if (d.c === 'at') estado(d);
@@ -199,5 +200,97 @@ var server = http.createServer(function (req, res) {
   }
   res.writeHead(404); res.end();
 });
+
+// ---- Inyector propio ----
+// TizenBrew a veces no mete la capa del mando en las webs. Aquí se busca su puerto de depuración en la tele
+// y se registra la capa para todas las páginas; si la conexión se cae, se vuelve a conectar.
+var PAGINA = __PAGINA__;
+var iny = { estado: 'buscando', id: null, cerrar: null, avisos: 0, puertos: 0, error: '' }, barrido = 0;
+function hexIP(h) { if (h.length !== 8) return null; var b = h.match(/../g).map(function (x) { return parseInt(x, 16); }).reverse(); return b.join('.'); }
+function escuchas() {
+  var out = [], ips = ['127.0.0.1'];
+  if (ENV.NAV_CDP) return [['127.0.0.1', +ENV.NAV_CDP]];
+  try { var n = require('os').networkInterfaces(); Object.keys(n).forEach(function (k) { n[k].forEach(function (a) { if ((a.family === 'IPv4' || a.family === 4) && ips.indexOf(a.address) < 0) ips.push(a.address); }); }); } catch (e) {}
+  ['/proc/net/tcp', '/proc/net/tcp6'].forEach(function (f) {
+    try {
+      fs.readFileSync(f, 'utf8').split('\n').slice(1).forEach(function (l) {
+        var c = l.trim().split(/\s+/); if (c[3] !== '0A') return;
+        var p = parseInt(c[1].split(':')[1], 16), ip = hexIP(c[1].split(':')[0]);
+        if (p < 1024 || p === PORT || p === 8081 || p === 8001 || p === 8002) return;
+        (ip && ip !== '0.0.0.0' ? [ip] : ips).forEach(function (i) { out.push([i, p]); });
+      });
+    } catch (e) {}
+  });
+  return out;
+}
+function barrer(cb) { // sin /proc: prueba los puertos altos, como mucho una vez cada 30 s
+  if (Date.now() - barrido < 30000) return cb([]); barrido = Date.now();
+  var net = require('net'), hosts = ['127.0.0.1'], hallados = [], p = 1024, vivos = 0, fin = false;
+  try { var n = require('os').networkInterfaces(); Object.keys(n).forEach(function (k) { n[k].forEach(function (a) { if ((a.family === 'IPv4' || a.family === 4) && !a.internal) hosts.push(a.address); }); }); } catch (e) {}
+  var cola = []; for (; p < 65536; p++) if ([PORT, 8081, 8001, 8002].indexOf(p) < 0) hosts.forEach(function (h) { cola.push([h, p]); });
+  (function mas() {
+    while (vivos < 200 && cola.length) (function (t) {
+      vivos++; var s = net.connect(t[1], t[0]), ya = false;
+      function listo(ok) { if (ya) return; ya = true; if (ok) hallados.push(t); s.destroy(); vivos--; mas(); }
+      s.setTimeout(500, function () { listo(false); }); s.on('connect', function () { listo(true); }); s.on('error', function () { listo(false); });
+    })(cola.shift());
+    if (!cola.length && !vivos && !fin) { fin = true; cb(hallados); }
+  })();
+}
+function destino(cb) {
+  function mirar(lista) {
+    iny.puertos = lista.length; var i = 0;
+    (function otro() {
+      if (i >= lista.length) return cb(null);
+      var t = lista[i++], ok = false, r = http.get({ host: t[0], port: t[1], path: '/json', headers: { Host: t[0] + ':' + t[1] } }, function (res) {
+        var b = ''; res.on('data', function (d) { b += d; if (b.length > 500000) res.destroy(); }); res.on('end', function () { fin(b); }); res.on('error', function () { fin(''); });
+      });
+      function fin(b) { if (ok) return; ok = true; var j; try { j = JSON.parse(b); } catch (e) {}
+        var pg = Array.isArray(j) && j.filter(function (x) { return x && x.type === 'page' && x.id && (String(x.url).indexOf(HOME) === 0 || web(x.url) || String(x.url).indexOf('127.0.0.1:8081') > 0); })[0];
+        if (pg) cb({ host: t[0], port: t[1], id: pg.id }); else otro(); }
+      r.setTimeout(1200, function () { r.destroy(); fin(''); }); r.on('error', function () { fin(''); });
+    })();
+  }
+  var l = escuchas(); if (l.length) mirar(l); else barrer(mirar);
+}
+function conectar(t) {
+  var n = 0, r = http.request({ host: t.host, port: t.port, path: '/devtools/page/' + t.id, headers: { Host: t.host + ':' + t.port, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': crypto.randomBytes(16).toString('base64') } });
+  function caida(e) { if (iny.id !== t.id) return; iny.id = null; iny.cerrar = null; iny.estado = 'buscando'; if (e) iny.error = String(e.code || e.message || e); }
+  iny.id = t.id; iny.estado = 'conectando';
+  r.setTimeout(5000, function () { if (iny.estado === 'conectando') { r.destroy(); caida('tiempo agotado'); } });
+  r.on('error', caida); r.on('response', function (s) { s.resume(); caida('respuesta ' + s.statusCode); });
+  r.on('upgrade', function (res, s, resto) {
+    s.setTimeout(0); var buf = resto && resto.length ? resto : Buffer.alloc(0), partes = [];
+    function env(txt, op) {
+      var d = Buffer.from(txt), l = d.length, h = l < 126 ? Buffer.alloc(2) : l < 65536 ? Buffer.alloc(4) : Buffer.alloc(10), m = crypto.randomBytes(4);
+      h[0] = 128 | (op || 1); if (l < 126) h[1] = 128 | l; else if (l < 65536) { h[1] = 254; h.writeUInt16BE(l, 2); } else { h[1] = 255; h.writeUInt32BE(l, 6); }
+      for (var i = 0; i < l; i++) d[i] ^= m[i & 3]; s.write(Buffer.concat([h, m, d]));
+    }
+    function pide(metodo, params) { env(JSON.stringify({ id: ++n, method: metodo, params: params || {} })); return n; }
+    iny.estado = 'activo'; iny.error = ''; iny.cerrar = function () { s.destroy(); };
+    pide('Page.enable'); var registro = pide('Page.addScriptToEvaluateOnNewDocument', { source: PAGINA });
+    pide('Runtime.evaluate', { expression: PAGINA }); // la página que ya esté abierta
+    pide('Debugger.enable'); pide('Debugger.resume'); // una web con «debugger» no puede dejar la tele congelada
+    s.on('data', function (d) {
+      buf = Buffer.concat([buf, d]);
+      while (buf.length > 1) {
+        var op = buf[0] & 15, l = buf[1] & 127, o = 2;
+        if (l === 126) { if (buf.length < 4) return; l = buf.readUInt16BE(2); o = 4; } else if (l === 127) { if (buf.length < 10) return; l = buf.readUInt32BE(6); o = 10; }
+        if (buf.length < o + l) return;
+        var c = buf.slice(o, o + l), ult = buf[0] & 128; buf = buf.slice(o + l);
+        if (op === 9) { env(c, 10); continue; } if (op === 8) { s.end(); continue; } if (op > 2) continue;
+        partes.push(c); if (!ult) continue;
+        var m = null; try { m = JSON.parse(Buffer.concat(partes).toString()); } catch (e) {} partes = []; if (!m) continue;
+        if (m.id === registro && m.error) iny.error = String(m.error.message);
+        if (m.method === 'Debugger.paused') pide('Debugger.resume');
+      }
+    });
+    s.on('error', function () {}); s.on('close', function () { caida(); });
+  });
+  r.end();
+}
+var buscando = false;
+setInterval(function () { if (iny.id || buscando) return; buscando = true; destino(function (t) { buscando = false; if (t && !iny.id) conectar(t); else if (!t) iny.estado = 'sin puerto'; }); }, 1500);
+
 server.on('error', function (e) { console.log('navegador-tv: ' + e.message); });
 server.listen(PORT, '127.0.0.1');

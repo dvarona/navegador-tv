@@ -114,7 +114,17 @@
   function abierto() { return menuEl && menuEl.style.display === 'block'; }
   function cerrar() { menuEl.style.display = 'none'; }
 
-  var hold = {}, okT = null, okLargo = false, okBajo = false;
+  var hechoT = 0;
+  function hecho() { // «Hecho» del teclado: envía el buscador de la web o, si no, suelta el campo
+    var a = document.activeElement; if (!editable(a) || Date.now() - hechoT < 500) return; hechoT = Date.now();
+    var f = a.form, n = f ? f.querySelectorAll('input[type=text],input[type=search],input[type=email],input[type=password],input[type=tel],input:not([type])').length : 0;
+    if (a.tagName === 'INPUT' && a.value && a.type !== 'password' && (a.type === 'search' || n === 1)) {
+      var o = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }, ev = new KeyboardEvent('keydown', o); propio = true;
+      try { if (a.dispatchEvent(ev) && f && f.requestSubmit) f.requestSubmit(); } finally { propio = false; }
+    }
+    a.blur();
+  }
+  var propio = false, hold = {}, okT = null, okLargo = false, okBajo = false;
   function tecla(k, e) {
     if (k === K.CHDN || k === K.RED) { if (!saliendo) { try { var v = video(); if (v) v.pause(); } catch (x) {} document.documentElement.style.setProperty('visibility', 'hidden', 'important'); ir('panic'); } return true; }
     if (k === K.CHUP || k === K.BLUE) { if (!saliendo) ir('home'); return true; }
@@ -143,9 +153,9 @@
     if (k === K.OK) { if (!okBajo) { okBajo = true; okLargo = false; okT = setTimeout(function () { okLargo = true; menu(); }, 600); } return true; }
     return false;
   }
-  window.addEventListener('keydown', function (e) { montar(); if (tecla(e.keyCode, e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  window.addEventListener('keydown', function (e) { if (propio) return; montar(); if (e.keyCode === 65376) { hecho(); return; } if (tecla(e.keyCode, e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   window.addEventListener('keyup', function (e) {
-    hold[e.keyCode] = 0; if (e.keyCode === 65376 && editable(document.activeElement)) document.activeElement.blur();
+    hold[e.keyCode] = 0; if (e.keyCode === 65376) return hecho();
     if (e.keyCode !== K.OK || !okBajo) return; e.preventDefault(); e.stopImmediatePropagation(); clearTimeout(okT);
     var era = okBajo; okBajo = false; if (era === 'menu') { var it = items[sel]; cerrar(); it[1](); } else if (!okLargo) click();
   }, true);
