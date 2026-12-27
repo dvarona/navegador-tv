@@ -95,22 +95,37 @@ function nombre(u, cd) {
   n = n.replace(/[\\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+/, '').slice(-120);
   return n || 'descarga';
 }
+function libre(dir, d) { // nombre que no pise otro archivo
+  var ext = path.extname(d.name), base = d.name.slice(0, d.name.length - ext.length), dest = path.join(dir, d.name), i = 1;
+  while (fs.existsSync(dest)) { d.name = base + ' (' + (i++) + ')' + ext; dest = path.join(dir, d.name); }
+  return dest;
+}
+// Archivos que la web genera en la propia página (blob): se guardan aquí hasta que se elige el USB
+var TMP = FILE + '.blob', blob = null;
+function guardaBlob(dir) {
+  var d = { id: id(), name: blob.name, got: blob.size, total: blob.size, state: 'bajando', mode: mode }, dest = libre(dir, d); downloads.unshift(d); blob = null;
+  var w = fs.createWriteStream(dest + '.parte'), mal = function (e) { d.state = 'error: ' + (e.code || e.message); try { fs.unlinkSync(dest + '.parte'); } catch (x) {} };
+  w.on('error', mal); w.on('finish', function () { try { fs.renameSync(dest + '.parte', dest); fs.unlinkSync(TMP); d.state = 'guardado'; } catch (e) { mal(e); } });
+  fs.createReadStream(TMP).on('error', mal).pipe(w);
+}
 function descargar(u, dir) {
   var d = { id: id(), name: nombre(u), got: 0, total: 0, state: 'bajando', mode: mode };
   downloads.unshift(d);
   var fin = function (m) { if (d.state === 'bajando') d.state = m; };
-  (function pedir(dirUrl, saltos) {
+  var pen = pendiente && pendiente.url === u ? pendiente : null, a0 = activa(), ref = pen && pen.ref || (a0 && a0.url); pendiente = null; if (pen && pen.cd) d.name = nombre(u, pen.cd);
+  (function pedir(dirUrl, saltos) { cookies(dirUrl, function (ck) {
     if (saltos > 6) return fin('error: demasiadas redirecciones');
-    var o = url.parse(dirUrl); o.headers = { 'User-Agent': 'Mozilla/5.0 (X11; Linux x64) AppleWebKit/537.36 Chrome/120 Safari/537.36' };
-    var r = (o.protocol === 'https:' ? https : http).get(o, function (res) {
+    var o = url.parse(dirUrl); o.headers = { 'User-Agent': iny.ua || 'Mozilla/5.0 (X11; Linux x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', Accept: '*/*' };
+    if (ck) o.headers.Cookie = ck; if (ref) o.headers.Referer = origen(ref) + '/';
+    var post = saltos === 0 && pen && pen.method === 'POST' && pen.body != null; if (post) { o.method = 'POST'; o.headers['Content-Type'] = pen.tipo || 'application/x-www-form-urlencoded'; o.headers['Content-Length'] = Buffer.byteLength(pen.body); }
+    var r = (o.protocol === 'https:' ? https : http).request(o, function (res) {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume(); var sig = url.resolve(dirUrl, res.headers.location);
         return web(sig) ? pedir(sig, saltos + 1) : fin('error: redirección no válida');
       }
       if (res.statusCode !== 200) { res.resume(); return fin('error: la web responde ' + res.statusCode); }
       d.total = +res.headers['content-length'] || 0; d.name = nombre(dirUrl, res.headers['content-disposition']);
-      var ext = path.extname(d.name), base = d.name.slice(0, d.name.length - ext.length), dest = path.join(dir, d.name), i = 1;
-      while (fs.existsSync(dest)) { d.name = base + ' (' + (i++) + ')' + ext; dest = path.join(dir, d.name); }
+      var dest = libre(dir, d);
       var w = fs.createWriteStream(dest + '.parte');
       var mal = function (e) { fin('error: ' + (e.code || e.message)); res.destroy(); w.destroy(); try { fs.unlinkSync(dest + '.parte'); } catch (x) {} };
       res.on('data', function (b) { d.got += b.length; }); res.on('aborted', function () { mal({ code: 'conexión cortada' }); });
@@ -119,7 +134,8 @@ function descargar(u, dir) {
       res.pipe(w);
     });
     r.on('error', function (e) { fin('error: ' + (e.code || e.message)); });
-  })(u, 0);
+    r.end(post ? pen.body : undefined);
+  }); })(u, 0);
 }
 
 // ---- API de la pantalla de inicio ----
@@ -145,12 +161,12 @@ var api = {
     if (!abrir(d.pass)) { if (++fallos >= 5) { esperaHasta = Date.now() + 30000; fallos = 0; } return { error: 'Incorrecta' }; }
     fallos = 0; mode = 'hidden'; guardar(true); return vista();
   },
-  usb: function () { return { usb: usbs() }; },
+  usb: function () { return { usb: usbs(), nombre: blob && blob.name }; },
   download: function (d) {
-    if (!web(d.url)) return { error: 'Dirección no válida' };
+    if (d.blob ? !blob || blob.tk !== d.blob : !web(d.url)) return { error: 'Dirección no válida' };
     var u = usbs().filter(function (x) { return x.path === d.path && x.ok; })[0];
     if (!u) return { error: 'No se puede escribir en ese USB' };
-    descargar(d.url, u.path); return vista();
+    if (d.blob) guardaBlob(u.path); else descargar(d.url, u.path); return vista();
   }
 };
 
@@ -183,7 +199,16 @@ var server = http.createServer(function (req, res) {
         if (v) { res.writeHead(302, { Location: v.url, 'Cache-Control': 'no-store' }); return res.end(); }
       }
     }
-    res.writeHead(302, { Location: '/' + (q.c === 'save' && web(q.n) ? '#usb=' + encodeURIComponent(q.n) : q.c === 'dir' ? '#dir' : q.c === 'nueva' ? '#nueva' : ''), 'Cache-Control': 'no-store' }); return res.end();
+    res.writeHead(302, { Location: '/' + (q.c === 'save' && web(q.n) ? '#usb=' + encodeURIComponent(q.n) : q.c === 'blob' && blob && blob.tk === q.n ? '#blob=' + blob.tk : q.c === 'dir' ? '#dir' : q.c === 'nueva' ? '#nueva' : ''), 'Cache-Control': 'no-store' }); return res.end();
+  }
+  if (p.pathname === '/blob') { // la web entrega el archivo; no se escribe en el USB hasta confirmarlo en el inicio
+    if (!o || o === 'null') { res.writeHead(403); return res.end(); }
+    res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    if (req.method !== 'POST') { res.writeHead(204); return res.end(); }
+    var tam = 0, bw = fs.createWriteStream(TMP, { mode: 384 }), roto = false, nb = nombre('http://x/' + encodeURIComponent(String(q.n || 'archivo')), '');
+    bw.on('error', function () { roto = true; req.destroy(); });
+    req.on('data', function (x) { tam += x.length; if (tam > 300e6) { roto = true; req.destroy(); } }); req.pipe(bw);
+    return bw.on('finish', function () { if (roto) return; blob = { tk: crypto.randomBytes(8).toString('hex'), name: nb, size: tam }; res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ tk: blob.tk })); });
   }
   if (p.pathname === '/ev' || p.pathname.indexOf('/api/') === 0) {
     var propia = o === HOME, ev = p.pathname === '/ev';
@@ -262,7 +287,7 @@ function destino(cb) {
 }
 function conectar(t) {
   var n = 0, r = http.request({ host: t.host, port: t.port, path: '/devtools/page/' + t.id, headers: { Host: t.host + ':' + t.port, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': crypto.randomBytes(16).toString('base64') } });
-  function caida(e) { if (iny.id !== t.id) return; iny.id = null; iny.cerrar = null; iny.estado = 'buscando'; if (e) iny.error = String(e.code || e.message || e); }
+  function caida(e) { if (iny.id !== t.id) return; iny.id = null; iny.cerrar = null; iny.pide = null; iny.estado = 'buscando'; if (e) iny.error = String(e.code || e.message || e); }
   iny.id = t.id; iny.estado = 'conectando';
   r.setTimeout(5000, function () { if (iny.estado === 'conectando') { r.destroy(); caida('tiempo agotado'); } });
   r.on('error', caida); r.on('response', function (s) { s.resume(); caida('respuesta ' + s.statusCode); });
@@ -273,10 +298,14 @@ function conectar(t) {
       h[0] = 128 | (op || 1); if (l < 126) h[1] = 128 | l; else if (l < 65536) { h[1] = 254; h.writeUInt16BE(l, 2); } else { h[1] = 255; h.writeUInt32BE(l, 6); }
       for (var i = 0; i < l; i++) d[i] ^= m[i & 3]; s.write(Buffer.concat([h, m, d]));
     }
-    function pide(metodo, params) { env(JSON.stringify({ id: ++n, method: metodo, params: params || {} })); return n; }
+    var esperan = {};
+    function pide(metodo, params, cb) { env(JSON.stringify({ id: ++n, method: metodo, params: params || {} })); if (cb) { var k = n; esperan[k] = cb; setTimeout(function () { if (esperan[k]) { delete esperan[k]; cb(null); } }, 1500); } return n; }
+    iny.pide = pide;
     iny.estado = 'activo'; iny.error = ''; iny.cerrar = function () { s.destroy(); };
     pide('Page.enable'); var registro = pide('Page.addScriptToEvaluateOnNewDocument', { source: PAGINA });
     pide('Runtime.evaluate', { expression: PAGINA }); // la página que ya esté abierta
+    pide('Browser.getVersion', {}, function (v) { if (v && v.userAgent) iny.ua = v.userAgent; });
+    pide('Fetch.enable', { patterns: [{ resourceType: 'Document', requestStage: 'Response' }] }); // detecta archivos que la tele no sabe descargar
     pide('Debugger.enable'); pide('Debugger.resume'); // una web con «debugger» no puede dejar la tele congelada
     s.on('data', function (d) {
       buf = Buffer.concat([buf, d]);
@@ -288,6 +317,8 @@ function conectar(t) {
         if (op === 9) { env(c, 10); continue; } if (op === 8) { s.end(); continue; } if (op > 2) continue;
         partes.push(c); if (!ult) continue;
         var m = null; try { m = JSON.parse(Buffer.concat(partes).toString()); } catch (e) {} partes = []; if (!m) continue;
+        if (m.id && esperan[m.id]) { var f = esperan[m.id]; delete esperan[m.id]; f(m.result || null); }
+        if (m.method === 'Fetch.requestPaused') documento(m.params, pide);
         if (m.id === registro && m.error) iny.error = String(m.error.message);
         if (m.method === 'Debugger.paused') pide('Debugger.resume');
       }
@@ -296,6 +327,23 @@ function conectar(t) {
   });
   r.end();
 }
+// Un documento que es un archivo (adjunto, zip, instalador…) se desvía a «Guardar en USB»; el resto sigue igual.
+var pendiente = null;
+function documento(p, pide) {
+  try {
+    var h = {}; (p.responseHeaders || []).forEach(function (x) { h[x.name.toLowerCase()] = x.value; });
+    var tipo = (h['content-type'] || '').split(';')[0].trim().toLowerCase(), adj = /^\s*attachment/i.test(h['content-disposition'] || '');
+    var archivo = adj || /^application\/(octet-stream|zip|x-zip|x-rar|vnd\.rar|x-7z|gzip|x-gzip|x-tar|x-bittorrent|x-msdownload|vnd\.|msword|epub|java-archive|pdf|force-download|download)/.test(tipo);
+    if (archivo && p.responseStatusCode === 200 && web(p.request.url)) {
+      pendiente = { url: p.request.url, method: p.request.method, body: p.request.postData, tipo: p.request.headers['Content-Type'], ref: p.request.headers.Referer, cd: h['content-disposition'] };
+      pide('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Aborted' });
+      return pide('Page.navigate', { url: HOME + '/#usb=' + encodeURIComponent(p.request.url) });
+    }
+  } catch (e) {}
+  pide('Fetch.continueRequest', { requestId: p.requestId });
+}
+function cookies(u, cb) { if (!iny.pide) return cb(''); iny.pide('Network.getCookies', { urls: [u] }, function (r) { cb(r && r.cookies ? r.cookies.map(function (c) { return c.name + '=' + c.value; }).join('; ') : ''); }); }
+
 var buscando = false;
 setInterval(function () { if (iny.id || buscando) return; buscando = true; destino(function (t) { buscando = false; if (t && !iny.id) conectar(t); else if (!t) iny.estado = 'sin puerto'; }); }, 1500);
 

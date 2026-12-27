@@ -91,6 +91,7 @@
   }
   function enlace() { var e = document.elementFromPoint(x, y), a = e && e.closest && e.closest('a[href]'); return a && /^https?:/.test(a.href) ? a : null; }
   function click() {
+    ultClic = Date.now();
     if (sobreBarra()) { var b = barIt[itemBarra()]; if (b) { cierraBarra(); b[2](); } return; }
     var el = document.elementFromPoint(x, y); if (!el) return;
     if (el.tagName === 'IFRAME') { var r = el.getBoundingClientRect(); el.contentWindow.postMessage({ __navtv: 'click', x: x - r.left, y: y - r.top }, '*'); return; }
@@ -228,8 +229,30 @@ montar(); if (!(e && e.repeat) && k === K.U && y <= 11 && window.scrollY <= 0) {
   });
 
   // Enlaces que piden ventana nueva → pestaña. Las ventanas emergentes de otras webs se bloquean.
-  document.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[target]'); if (!a || e.defaultPrevented || !/^https?:/.test(a.href) || /^_(self|top|parent)$/i.test(a.target)) return; e.preventDefault(); nueva(a.href, (a.textContent || '').trim(), true); });
-  window.open = function (u) { try { var n = new URL(u, location.href); if (n.origin === location.origin) nueva(n.href, '', true); else toast('Ventana emergente bloqueada: ' + n.hostname); } catch (x) {} return null; };
+  document.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[target]'); if (!a || a.hasAttribute('download') || e.defaultPrevented || !/^https?:/.test(a.href) || /^_(self|top|parent)$/i.test(a.target)) return; e.preventDefault(); nueva(a.href, (a.textContent || '').trim(), true); });
+  // Si la ventana sale justo después de pulsar OK, se pregunta (muchos botones de descarga la usan); si no, se bloquea.
+  var ultClic = 0;
+  function emergente(u) {
+    var n; try { n = new URL(u, location.href); } catch (e) { return; } if (!/^https?:$/.test(n.protocol)) { if (n.protocol === 'blob:') bajaBlob(n.href, ''); return; }
+    if (n.origin === location.origin) return nueva(n.href, '', true);
+    if (Date.now() - ultClic > 3000) return toast('Ventana emergente bloqueada: ' + n.hostname);
+    enCapa(); items = [['Abrir ' + n.hostname.slice(0, 34) + ' en otra pestaña', function () { nueva(n.href, '', false); }], ['Guardar en USB', function () { ir('save', { n: n.href }); }], ['Bloquear', function () {}]]; sel = 0; pintar(); menuEl.style.display = 'block';
+  }
+  window.open = function (u) {
+    if (u && u !== 'about:blank') { emergente(u); return null; }
+    var loc = { assign: emergente, replace: emergente, toString: function () { return 'about:blank'; } }; Object.defineProperty(loc, 'href', { get: function () { return 'about:blank'; }, set: emergente });
+    var v = { closed: false, close: function () {}, focus: function () {}, blur: function () {}, postMessage: function () {}, opener: null, document: { write: function () {}, close: function () {} } };
+    Object.defineProperty(v, 'location', { get: function () { return loc; }, set: emergente }); return v;
+  };
+  // Descargas: la tele no tiene gestor, así que los enlaces de descarga van a «Guardar en USB»
+  function bajaBlob(u, nom) {
+    toast('Preparando el archivo…');
+    _fetch(u).then(function (r) { return r.blob(); }).then(function (b) { return _fetch(B + '/blob?n=' + encodeURIComponent(nom || 'archivo'), { method: 'POST', body: new Blob([b], { type: 'text/plain' }), credentials: 'omit' }); }).then(function (r) { return r.json(); }).then(function (r) { ir('blob', { n: r.tk }); }, function () { toast('Esta web no deja guardar el archivo'); });
+  }
+  function baja(a) { if (/^(blob|data):/.test(a.href)) { bajaBlob(a.href, a.download); return true; } if (/^https?:/.test(a.href)) { ir('save', { n: a.href }); return true; } return false; }
+  document.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[download]'); if (!a || e.defaultPrevented) return; if (baja(a)) e.preventDefault(); });
+  var _click = HTMLElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { if (this.hasAttribute('download') && !this.isConnected && baja(this)) return; return _click.call(this); };
 
   function listo() {
     montar(); barra(false); var u0 = location.href;

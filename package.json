@@ -1,7 +1,7 @@
 {
   "name": "navegador-tv",
   "appName": "Navegador",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Navegador para tele Samsung con pestañas, USB y saltos de 15 s",
   "packageType": "mods",
   "websiteURL": "http://127.0.0.1:8081/module/gh%2Fdvarona%2Fnavegador-tv/app/index.html",

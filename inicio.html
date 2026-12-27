@@ -17,7 +17,7 @@ function abrir(t) { t = t.trim(); if (!t) return; var u = /^https?:\/\//i.test(t
 var misma = false, canalT = 0, pulsar = 'no';
 // Pulsar el botón de canal: Samsung lo envía como lista de canales o guía. Si la tele deja registrarlo, sirve de pánico.
 try { if (window.tizen && tizen.tvinputdevice) ['ChannelList', 'Guide'].forEach(function (n) { try { tizen.tvinputdevice.registerKey(n); pulsar = 'sí'; } catch (e) {} }); } catch (e) {}
-function diag() { var i = st.iny, a = i.estado === 'activo'; $('d').textContent = 'v' + i.v + ' · mando en webs: ' + (a ? 'listo' : i.estado + ' (' + i.puertos + (i.error ? ', ' + i.error : '') + ')') + ' · pulsar canal: ' + pulsar; }
+function diag() { var i = st.iny, a = i.estado === 'activo'; $('d').textContent = 'v' + i.v + ' · mando en webs: ' + (a ? 'listo' : i.estado + ' (' + i.puertos + (i.error ? ', ' + i.error : '') + ')') + ' · pulsar canal: ' + pulsar + ' · motor ' + ((/Chrom\w*\/(\d+)/.exec(navigator.userAgent) || /(\d{2,3})\.0\.\d+/.exec(navigator.userAgent) || [])[1] || '?'); }
 function pinta() {
   diag();
   document.body.className = st.mode; var n = $('nav'), m = $('m'); n.textContent = m.textContent = '';
@@ -45,10 +45,11 @@ function clave() {
   var ok = el('button', 'Entrar', function () { api('unlock', { pass: a.value, pass2: b.value }).then(function (r) { if (r.error) e.textContent = r.error; else { $('dlg').className = ''; sec = 'tabs'; set(r); foco(); } }); }), no = el('button', 'Cancelar', cierra);
   if (st.vault) dlg(a, e, ok, no); else dlg(el('p', 'Crea la contraseña. Si la olvidas, no se puede recuperar.'), a, b, e, ok, no);
 }
-function aUsb(u) {
+function nom(u) { var n = u.split(/[?#]/)[0].split('/').pop() || u; try { return decodeURIComponent(n); } catch (e) { return n; } }
+function aUsb(u, bl) {
   api('usb').then(function (r) {
-    var l = [el('p', 'Guardar en USB:'), el('p', decodeURIComponent(u.split(/[?#]/)[0].split('/').pop() || u).slice(0, 80))];
-    r.usb.forEach(function (x) { l.push(x.ok ? el('button', x.name, function () { api('download', { url: u, path: x.path }).then(function (r) { if (r.error) return dlg(el('p', r.error), el('button', 'Cerrar', cierra)); $('dlg').className = ''; sec = 'usb'; set(r); foco(); }); }) : el('p', x.name + ': la tele no deja escribir (' + x.error + ')')); });
+    var l = [el('p', 'Guardar en USB:'), el('p', (bl ? r.nombre || 'archivo' : nom(u)).slice(0, 80))];
+    r.usb.forEach(function (x) { l.push(x.ok ? el('button', x.name, function () { api('download', { url: u, blob: bl, path: x.path }).then(function (r) { if (r.error) return dlg(el('p', r.error), el('button', 'Cerrar', cierra)); $('dlg').className = ''; sec = 'usb'; set(r); foco(); }); }) : el('p', x.name + ': la tele no deja escribir (' + x.error + ')')); });
     if (!r.usb.length) l.push(el('p', 'No encuentro ningún USB.')); l.push(el('button', 'Cancelar', cierra)); dlg.apply(null, l);
   });
 }
@@ -74,9 +75,10 @@ document.addEventListener('keydown', function (e) {
 });
 $('ir').onclick = function () { abrir($('q').value); };
 var h = /^#usb=(.+)/.exec(location.hash); var hs = location.hash; if (hs) history.replaceState(null, '', '/');
-api('state').then(function (r) { set(r); foco(); if (hs === '#dir' || hs === '#nueva') { var q = $('q'), a = r.tabs.filter(function (t) { return t.id === r.active; })[0]; if (hs === '#dir' && a) { misma = true; q.value = a.url; } q.focus(); q.select(); } if (h) aUsb(decodeURIComponent(h[1])); });
+api('state').then(function (r) { set(r); foco(); if (hs === '#dir' || hs === '#nueva') { var q = $('q'), a = r.tabs.filter(function (t) { return t.id === r.active; })[0]; if (hs === '#dir' && a) { misma = true; q.value = a.url; } q.focus(); q.select(); } var hb = /^#blob=(\w+)$/.exec(hs); if (hb) aUsb('', hb[1]); if (h) aUsb(decodeURIComponent(h[1])); });
 document.addEventListener('keyup', function (e) { if (e.keyCode === 427 || e.keyCode === 428) { clearTimeout(canalT); canalT = 0; } if (e.keyCode === 65376 && document.activeElement.tagName === 'INPUT') hecho(document.activeElement); });
 setInterval(function () { if (st && st.iny.estado !== 'activo') api('state').then(function (r) { st.iny = r.iny; diag(); }); }, 2000);
 setInterval(function () { if (sec === 'usb' && !$('dlg').className) api('state').then(function (r) { var a = document.activeElement, i = [].indexOf.call(document.querySelectorAll('button,input'), a); set(r); var l = document.querySelectorAll('button,input'); if (l[i]) l[i].focus(); }); }, 1500);
+window.addEventListener('hashchange', function () { location.reload(); });
 window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
 </script></body></html>
