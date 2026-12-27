@@ -1,0 +1,15 @@
+<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Navegador</title>
+<body style="background:#14171c;color:#e8eaed;font:32px sans-serif;display:grid;place-items:center;height:100vh;margin:0"><p id="m">Abriendo el navegador…</p>
+<script>
+// Espera a que el servicio local arranque y pasa a la pantalla de inicio.
+var n = 0;
+(function probar() {
+  fetch('http://127.0.0.1:8099/ping').then(function (r) { return r.text(); }).then(function (t) {
+    if (t !== 'navegador-tv') throw 0;
+    location.replace('http://127.0.0.1:8099/go?c=start');
+  }).catch(function () {
+    if (++n > 60) document.getElementById('m').textContent = 'El servicio no ha arrancado. Cierra TizenBrew y vuelve a abrirlo.';
+    else setTimeout(probar, 500);
+  });
+})();
+</script></body></html>

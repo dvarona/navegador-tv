@@ -1,0 +1,69 @@
+<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Inicio</title><style>
+*{box-sizing:border-box}body{margin:0;background:#14171c;color:#e8eaed;font:28px/1.35 sans-serif;padding:48px 72px;height:100vh;overflow:hidden;display:flex;flex-direction:column;gap:28px}
+body.incognito,body.hidden{background:#1d1a24}header{display:flex;gap:16px}input{flex:1;min-width:0;font:inherit;color:inherit;background:#2a2f38;border:0;border-radius:12px;padding:18px 24px}
+button{font:inherit;color:inherit;background:#2a2f38;border:0;border-radius:12px;padding:18px 24px;text-align:left}button.on{background:#3c4452}:focus{outline:5px solid #8ab4f8;outline-offset:3px}
+nav{display:flex;gap:14px}main{overflow:auto;flex:1;padding:8px;display:flex;flex-direction:column;gap:14px}.f{display:flex;gap:14px}.f>:first-child{flex:1;min-width:0}
+button b,button small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}small{font-size:21px;color:#a9b0bb}p{margin:8px 0;color:#b9bfc9}footer{font-size:22px;color:#a9b0bb}
+#dlg{position:fixed;inset:0;background:#000b;display:none;place-items:center}#dlg.v{display:grid}#dlg>div{background:#1c2027;border-radius:18px;padding:36px;width:900px;display:flex;flex-direction:column;gap:18px}
+</style><body><header><input id="q" placeholder="Busca o escribe una dirección" autocomplete="off"><button id="ir">Ir</button></header>
+<nav id="nav"></nav><main id="m"></main><footer>CH ▲ pestañas · CH ▼ inicio normal · mantén OK sobre un enlace para más opciones</footer><div id="dlg"><div id="dc"></div></div>
+<script>
+var $ = function (i) { return document.getElementById(i); }, st, sec = 'tabs', azul = 0, azulT;
+function api(f, d) { return fetch('/api/' + f, { method: 'POST', body: JSON.stringify(d || {}) }).then(function (r) { return r.json(); }); }
+function el(t, x, f, s) { var e = document.createElement(t); if (s) { var b = document.createElement('b'), m = document.createElement('small'); b.textContent = x; m.textContent = s; e.append(b, m); } else e.textContent = x; if (f) e.onclick = f; return e; }
+function ve(r) { if (r.go) location.href = r.go; }
+function set(r) { if (r.mode) { st = r; pinta(); } }
+function abrir(t) { t = t.trim(); if (!t) return; var u = /^https?:\/\//i.test(t) ? t : /^[^\s]+\.[a-z]{2,}([\/:?#].*)?$/i.test(t) ? 'https://' + t : 'https://www.google.com/search?q=' + encodeURIComponent(t); api('open', { url: u }).then(ve); }
+function pinta() {
+  document.body.className = st.mode; var n = $('nav'), m = $('m'); n.textContent = m.textContent = '';
+  var S = [['tabs', 'Pestañas (' + st.tabs.length + ')']]; if (st.mode !== 'incognito') S.push(['favs', 'Favoritos'], ['hist', 'Historial']); S.push(['usb', 'Descargas']);
+  if (!S.some(function (s) { return s[0] === sec; })) sec = 'tabs';
+  S.forEach(function (s) { var b = el('button', s[1], function () { sec = s[0]; pinta(); $('nav').querySelector('.on').focus(); }); if (sec === s[0]) b.className = 'on'; n.append(b); });
+  if (st.mode === 'normal') n.append(el('button', 'Incógnito', function () { api('mode', { mode: 'incognito' }).then(set).then(foco); }));
+  else { n.append(el('button', st.mode === 'hidden' ? 'Cerrar perfil' : 'Salir de incógnito', function () { api('mode', { mode: st.mode === 'hidden' ? 'incognito' : 'normal' }).then(set).then(foco); }));
+    if (st.mode === 'incognito') n.append(el('button', 'Borrar esta sesión', function () { api('endincognito').then(set).then(foco); })); }
+  function fila(t, s, f, qt, q) { var d = document.createElement('div'); d.className = 'f'; d.append(el('button', t, f, s)); if (q) d.append(el('button', qt, q)); m.append(d); }
+  if (sec === 'tabs') { if (!st.tabs.length) m.append(el('p', st.mode === 'incognito' ? 'Modo incógnito: no se guarda el historial.' : 'No hay pestañas abiertas.'));
+    st.tabs.slice().reverse().forEach(function (t) { fila((t.id === st.active ? '● ' : '') + t.title, t.url, function () { api('tab', { id: t.id }).then(ve); }, 'Cerrar', function () { api('close', { id: t.id }).then(set).then(foco); }); });
+    if (st.tabs.length > 1) m.append(el('button', 'Cerrar todas', function () { api('close', { all: 1 }).then(set).then(foco); })); }
+  if (sec === 'favs') { if (!st.favs.length) m.append(el('p', 'Para añadir uno, mantén OK dentro de una web y elige «Añadir a favoritos».')); st.favs.forEach(function (f) { fila(f.title, f.url, function () { api('open', { url: f.url }).then(ve); }, 'Quitar', function () { api('unfav', { url: f.url }).then(set).then(foco); }); }); }
+  if (sec === 'hist') { if (st.history.length) m.append(el('button', 'Borrar historial', function () { api('clear').then(set).then(foco); })); else m.append(el('p', 'Historial vacío.')); st.history.forEach(function (h) { fila(h.title, new Date(h.at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) + ' · ' + h.url, function () { api('open', { url: h.url }).then(ve); }); }); }
+  if (sec === 'usb') { if (!st.downloads.length) m.append(el('p', 'Sin descargas. Mantén OK sobre un enlace, una imagen o un vídeo y elige «Guardar en USB».')); st.downloads.forEach(function (d) { m.append(el('button', d.name, null, d.state === 'bajando' ? 'Bajando ' + (d.total ? Math.round(d.got / d.total * 100) + ' %' : Math.round(d.got / 1e6) + ' MB') : d.state)); }); }
+}
+function foco() { var e = $('nav').querySelector('.on'); if (e) e.focus(); }
+function dlg() { $('dc').textContent = ''; [].forEach.call(arguments, function (e) { $('dc').append(e); }); $('dlg').className = 'v'; var f = $('dc').querySelector('input,button'); if (f) f.focus(); }
+function cierra() { $('dlg').className = ''; foco(); }
+function clave() {
+  var a = document.createElement('input'), b = document.createElement('input'), e = el('p', ''); a.type = b.type = 'password'; a.placeholder = 'Contraseña'; b.placeholder = 'Repite la contraseña';
+  var ok = el('button', 'Entrar', function () { api('unlock', { pass: a.value, pass2: b.value }).then(function (r) { if (r.error) e.textContent = r.error; else { $('dlg').className = ''; sec = 'tabs'; set(r); foco(); } }); }), no = el('button', 'Cancelar', cierra);
+  if (st.vault) dlg(a, e, ok, no); else dlg(el('p', 'Crea la contraseña. Si la olvidas, no se puede recuperar.'), a, b, e, ok, no);
+}
+function aUsb(u) {
+  api('usb').then(function (r) {
+    var l = [el('p', 'Guardar en USB:'), el('p', decodeURIComponent(u.split(/[?#]/)[0].split('/').pop() || u).slice(0, 80))];
+    r.usb.forEach(function (x) { l.push(x.ok ? el('button', x.name, function () { api('download', { url: u, path: x.path }).then(function (r) { if (r.error) return dlg(el('p', r.error), el('button', 'Cerrar', cierra)); $('dlg').className = ''; sec = 'usb'; set(r); foco(); }); }) : el('p', x.name + ': la tele no deja escribir (' + x.error + ')')); });
+    if (!r.usb.length) l.push(el('p', 'No encuentro ningún USB.')); l.push(el('button', 'Cancelar', cierra)); dlg.apply(null, l);
+  });
+}
+function mueve(k) {
+  var a = document.activeElement, r = a.getBoundingClientRect(), base = $('dlg').className ? $('dlg') : document.body, best, bd = 1e9;
+  if (a === document.body) return foco();
+  base.querySelectorAll('button,input').forEach(function (e) {
+    if (e === a) return; var q = e.getBoundingClientRect(), v = k === 38 || k === 40, d = k === 37 ? r.left - q.right : k === 39 ? q.left - r.right : k === 38 ? r.top - q.bottom : q.top - r.bottom;
+    if (d < -4) return; var s = v ? Math.max(0, q.left - r.right, r.left - q.right) + Math.abs(q.left - r.left) * .1 : Math.max(0, q.top - r.bottom, r.top - q.bottom) * 20, t = d + s; if (t < bd) { bd = t; best = e; } });
+  if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); }
+}
+document.addEventListener('keydown', function (e) {
+  var k = e.keyCode, inp = document.activeElement.tagName === 'INPUT';
+  if (k === 428 || k === 403) { e.preventDefault(); location.replace('/go?c=panic'); return; }
+  if (k === 406 || k === 427) { e.preventDefault(); if (st && st.mode === 'incognito' && !$('dlg').className) { clearTimeout(azulT); azulT = setTimeout(function () { azul = 0; }, 1500); if (++azul >= 3) { azul = 0; clave(); } } return; }
+  if (k === 10009) { e.preventDefault(); if ($('dlg').className) cierra(); else if (inp) foco(); return; } // nunca vuelve a la página anterior
+  if (k === 13 && inp) { e.preventDefault(); if (document.activeElement === $('q')) abrir($('q').value); else mueve(40); return; }
+  if (k >= 37 && k <= 40 && !(inp && (k === 37 || k === 39) && document.activeElement.value)) { e.preventDefault(); mueve(k); }
+});
+$('ir').onclick = function () { abrir($('q').value); };
+var h = /^#usb=(.+)/.exec(location.hash); if (h) history.replaceState(null, '', '/');
+api('state').then(function (r) { set(r); foco(); if (h) aUsb(decodeURIComponent(h[1])); });
+setInterval(function () { if (sec === 'usb' && !$('dlg').className) api('state').then(function (r) { var a = document.activeElement, i = [].indexOf.call(document.querySelectorAll('button,input'), a); set(r); var l = document.querySelectorAll('button,input'); if (l[i]) l[i].focus(); }); }, 1500);
+window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+</script></body></html>
