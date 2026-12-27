@@ -36,6 +36,21 @@
   }
   function editable(e) { return e && (/^(TEXTAREA|SELECT)$/.test(e.tagName) || (e.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|range|image|reset|file|color)$/i.test(e.type)) || e.isContentEditable); }
 
+  // Sin salvapantallas mientras hay un vídeo en marcha; al pausar o acabar vuelve a lo normal (la pantalla es OLED)
+  var guardia = null, cerrojo = null, pidiendo = false;
+  function vigila() {
+    var v = video(), si = !!v && !v.paused && !v.ended && v.readyState > 2 && v.getBoundingClientRect().width >= 300;
+    if (si && !guardia && document.documentElement) {
+      guardia = document.createElement('iframe'); guardia.src = B + '/despierta'; guardia.setAttribute('aria-hidden', 'true'); guardia.tabIndex = -1;
+      guardia.style.cssText = 'position:fixed!important;width:1px!important;height:1px!important;left:-9px!important;top:0!important;border:0!important;opacity:0!important;pointer-events:none!important'; document.documentElement.appendChild(guardia);
+    } else if (!si && guardia) { var g = guardia; guardia = null; try { g.contentWindow.postMessage('fin', B); } catch (e) {} setTimeout(function () { g.remove(); }, 800); }
+    if (navigator.wakeLock) {
+      if (si && !cerrojo && !pidiendo) { pidiendo = true; navigator.wakeLock.request('screen').then(function (c) { pidiendo = false; cerrojo = c; c.addEventListener('release', function () { cerrojo = null; }); }, function () { pidiendo = false; }); }
+      else if (!si && cerrojo) { cerrojo.release(); cerrojo = null; }
+    }
+  }
+  setInterval(vigila, 5000);
+
   if (!TOP) { // dentro de un reproductor incrustado
     window.addEventListener('message', function (e) {
       var d = e.data; if (!d || !d.__navtv || e.source !== window.parent) return; e.stopImmediatePropagation();

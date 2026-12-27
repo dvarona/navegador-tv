@@ -141,7 +141,7 @@ function descargar(u, dir) {
 // ---- API de la pantalla de inicio ----
 function vista() {
   var s = S();
-  return { mode: mode, tabs: s.tabs.slice(), active: s.active, favs: s.favs, history: s.history.slice(0, 300), iny: { estado: iny.estado, avisos: iny.avisos, puertos: iny.puertos, error: iny.error, node: process.version, v: VERSION }, vault: mode === 'incognito' ? !!disk.vault : undefined,
+  return { mode: mode, tabs: s.tabs.slice(), active: s.active, favs: s.favs, history: s.history.slice(0, 300), iny: { salva: salva, estado: iny.estado, avisos: iny.avisos, puertos: iny.puertos, error: iny.error, node: process.version, v: VERSION }, vault: mode === 'incognito' ? !!disk.vault : undefined,
     downloads: downloads.filter(function (d) { return d.mode === mode; }).slice(0, 30) };
 }
 var api = {
@@ -161,6 +161,7 @@ var api = {
     if (!abrir(d.pass)) { if (++fallos >= 5) { esperaHasta = Date.now() + 30000; fallos = 0; } return { error: 'Incorrecta' }; }
     fallos = 0; mode = 'hidden'; guardar(true); return vista();
   },
+  salva: function (d) { salva = String(d.r || '').slice(0, 80); return {}; },
   usb: function () { return { usb: usbs(), nombre: blob && blob.name }; },
   download: function (d) {
     if (d.blob ? !blob || blob.tk !== d.blob : !web(d.url)) return { error: 'Dirección no válida' };
@@ -170,9 +171,18 @@ var api = {
   }
 };
 
+// Página auxiliar que las webs cargan oculta mientras hay un vídeo en marcha: pide a la tele que no saque el salvapantallas.
+var salva = 'sin usar';
+var DESPIERTA = '<!DOCTYPE html><meta charset="utf-8"><script src="$WEBAPIS/webapis/webapis.js"></scr' + 'ipt><script>' +
+  'var ult="";function di(t){if(t!==ult){ult=t;fetch("/api/salva",{method:"POST",keepalive:true,body:JSON.stringify({r:t})}).catch(function(){})}}' +
+  'function pon(off){var ok=false;try{var a=webapis.appcommon,e=a.AppCommonScreenSaverState||{};a.setScreenSaver(off?(e.SCREEN_SAVER_OFF||0):(e.SCREEN_SAVER_ON||1),function(){di(off?"desactivado":"normal")},function(x){di("error "+(x&&(x.message||x.name)))});ok=true}catch(x){di("no disponible: "+(x&&x.message||x))}' +
+  'try{if(window.tizen&&tizen.power){off?tizen.power.request("SCREEN","SCREEN_NORMAL"):tizen.power.release("SCREEN")}}catch(x){}return ok}' +
+  'var t;if(location.search==="?normal")pon(false);else{pon(true);t=setInterval(function(){pon(true)},45000)}function fin(){clearInterval(t);pon(false)}' +
+  'addEventListener("message",function(e){if(e.source===parent&&e.data==="fin")fin()});addEventListener("pagehide",fin);</scr' + 'ipt>';
+
 function pagina(res, cuerpo) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin', 'Referrer-Policy': 'no-referrer',
-    'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'" });
+    'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'" });
   res.end(cuerpo);
 }
 var server = http.createServer(function (req, res) {
@@ -180,6 +190,10 @@ var server = http.createServer(function (req, res) {
   var p = url.parse(req.url, true), q = p.query, o = req.headers.origin, dest = req.headers['sec-fetch-dest'];
   if (p.pathname === '/ping') { res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Private-Network': 'true' }); return res.end(req.method === 'OPTIONS' ? '' : 'navegador-tv'); }
   if (p.pathname === '/' && req.method === 'GET') return pagina(res, INICIO);
+  if (p.pathname === '/despierta' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Security-Policy': "default-src 'none'; script-src 'self' 'unsafe-inline' file:; connect-src 'self'" });
+    return res.end(DESPIERTA);
+  }
   if (p.pathname === '/go' && req.method === 'GET') { // órdenes que llegan navegando: funcionan aunque la web bloquee conexiones
     if (dest && dest !== 'document') { res.writeHead(403); return res.end(); }
     if (q.c === 'start') { if (mode === 'hidden') bloquear(); mode = 'normal'; }

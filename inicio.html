@@ -17,7 +17,7 @@ function abrir(t) { t = t.trim(); if (!t) return; var u = /^https?:\/\//i.test(t
 var misma = false, canalT = 0, pulsar = 'no';
 // Pulsar el botón de canal: Samsung lo envía como lista de canales o guía. Si la tele deja registrarlo, sirve de pánico.
 try { if (window.tizen && tizen.tvinputdevice) ['ChannelList', 'Guide'].forEach(function (n) { try { tizen.tvinputdevice.registerKey(n); pulsar = 'sí'; } catch (e) {} }); } catch (e) {}
-function diag() { var i = st.iny, a = i.estado === 'activo'; $('d').textContent = 'v' + i.v + ' · mando en webs: ' + (a ? 'listo' : i.estado + ' (' + i.puertos + (i.error ? ', ' + i.error : '') + ')') + ' · pulsar canal: ' + pulsar + ' · motor ' + ((/Chrom\w*\/(\d+)/.exec(navigator.userAgent) || /(\d{2,3})\.0\.\d+/.exec(navigator.userAgent) || [])[1] || '?'); }
+function diag() { var i = st.iny, a = i.estado === 'activo'; $('d').textContent = 'v' + i.v + ' · mando en webs: ' + (a ? 'listo' : i.estado + ' (' + i.puertos + (i.error ? ', ' + i.error : '') + ')') + ' · salvapantallas en vídeo: ' + i.salva + ' · pulsar canal: ' + pulsar + ' · motor ' + ((/Chrom\w*\/(\d+)/.exec(navigator.userAgent) || /(\d{2,3})\.0\.\d+/.exec(navigator.userAgent) || [])[1] || '?'); }
 function pinta() {
   diag();
   document.body.className = st.mode; var n = $('nav'), m = $('m'); n.textContent = m.textContent = '';
@@ -80,5 +80,7 @@ document.addEventListener('keyup', function (e) { if (e.keyCode === 427 || e.key
 setInterval(function () { if (st && st.iny.estado !== 'activo') api('state').then(function (r) { st.iny = r.iny; diag(); }); }, 2000);
 setInterval(function () { if (sec === 'usb' && !$('dlg').className) api('state').then(function (r) { var a = document.activeElement, i = [].indexOf.call(document.querySelectorAll('button,input'), a); set(r); var l = document.querySelectorAll('button,input'); if (l[i]) l[i].focus(); }); }, 1500);
 window.addEventListener('hashchange', function () { location.reload(); });
+// En el inicio el salvapantallas funciona como siempre
+api('state').then(function (r) { if (r.iny.salva === 'sin usar') return; var f = document.createElement('iframe'); f.src = '/despierta?normal'; f.style.display = 'none'; document.body.append(f); });
 window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
 </script></body></html>
